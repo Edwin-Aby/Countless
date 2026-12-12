@@ -960,44 +960,76 @@ function renderAsk(intent = lastAskIntent) {
     const difference = Math.abs(Math.round((p.a - p.b) * 100) / 100),
       x = inAnchors(p.a),
       y = inAnchors(p.b, x.a.id),
-      key = difference === 0 ? "same_price" : p.a < p.b ? "cheaper" : "dearer";
-    const max = Math.max(p.a, p.b);
-    const bigger = difference
-      ? { a: rs(max), b: rs(Math.min(p.a, p.b)) }
-      : null;
+      max = Math.max(p.a, p.b),
+      min = Math.min(p.a, p.b),
+      differenceAnchor = difference ? inAnchors(difference, x.a.id) : null;
+    const anchorText = (anchor) =>
+        anchor.raw < 0.5 ? anchor.show : t("about_anchor", { p: anchor.show }),
+      anchorSpeechText = (anchor, language) => {
+        const text =
+          language === "ml"
+            ? anchor.mlShow
+            : anchor.en.replace(/(\d+)½/g, "$1 and a half").replace("½", "half");
+        return anchor.raw < 0.5
+          ? text
+          : T[language].about_anchor.replace("{p}", text);
+      },
+      summary = difference
+        ? t("compare_summary", { a: rs(max), b: rs(min) })
+        : t("same_price"),
+      differenceText = difference
+        ? t("anchor_difference", {
+            a: rs(difference),
+            p: anchorText(differenceAnchor),
+          })
+        : "";
     const first = anchorSpeech(x, p.a),
-      second = anchorSpeech(y, p.b),
-      diff = difference ? anchorSpeech(inAnchors(difference), difference) : null;
+      second = anchorSpeech(y, p.b);
+    const comparisonSpeech = (language) => {
+      if (!difference) return T[language].same_price;
+      const spokenAnchor = anchorSpeechText(differenceAnchor, language);
+      return (
+        T[language].compare_summary
+          .replace("{a}", rs(max))
+          .replace("{b}", rs(min)) +
+        " " +
+        T[language].diff_is.replace("{p}", spokenAnchor) +
+        " " +
+        T[language].spoken_amount.replace(
+          "{a}",
+          spokenMoney(difference, language),
+        )
+      );
+    };
     SAY.ask = {
-      en: T.en.option_a + ": " + first.en + " " + T.en.option_b + ": " + second.en + " " + T.en[key] + (diff ? " " + diff.en : " " + T.en.exact_difference.replace("{a}", rs(0))),
-      ml: T.ml.option_a + ": " + first.ml + " " + T.ml.option_b + ": " + second.ml + " " + T.ml[key] + (diff ? " " + diff.ml : " " + T.ml.exact_difference.replace("{a}", rs(0))),
+      en:
+        T.en.option_a + ": " + first.en + " " + T.en.option_b + ": " + second.en + " " + comparisonSpeech("en"),
+      ml:
+        T.ml.option_a + ": " + first.ml + " " + T.ml.option_b + ": " + second.ml + " " + comparisonSpeech("ml"),
     };
     out.innerHTML =
       '<div class="stage"><p class="kick">' +
       esc(t("compare_title")) +
       '</p><div class="hero"><span class="w">' +
-      esc(t(key)) +
+      esc(summary) +
       '</span></div>' +
-      (bigger ? '<p class="alt">' + esc(t("bigger_amount", bigger)) + '</p>' : "") +
       '<div class="row">' +
       sayBtn("ask", "onstage") +
       '</div></div><div class="card"><h3>' +
       esc(t("side")) +
       '</h3><div class="ask-comparison"><div class="comparison-option"><p class="lab">' +
       esc(t("option_a")) +
-      '</p><p class="big">' + esc(x.show) + '</p>' + rupeeLine(p.a) +
+      '</p><p class="big">' + esc(anchorText(x)) + '</p>' + rupeeLine(p.a) +
       '<div class="bar"><i style="width:' +
       (p.a / max) * 100 +
       '%"></i></div></div><div class="comparison-option"><p class="lab">' +
       esc(t("option_b")) +
-      '</p><p class="big">' + esc(y.show) + '</p>' + rupeeLine(p.b) +
+      '</p><p class="big">' + esc(anchorText(y)) + '</p>' + rupeeLine(p.b) +
       '<div class="bar"><i style="width:' +
       (p.b / max) * 100 +
-      '%"></i></div></div></div><p class="big" style="margin-top:20px">' +
-      esc(difference ? t("anchor_difference", { p: inAnchors(difference).show }) : t("exact_difference", { a: rs(0) })) +
-      "</p>" +
+      '%"></i></div></div>' +
       (difference
-        ? rupeeLine(difference)
+        ? '<p class="alt" style="margin-top:20px">' + esc(differenceText) + "</p>"
         : "") +
       "</div>";
     announce("ask", "ok");

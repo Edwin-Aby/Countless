@@ -305,12 +305,15 @@ export function parseQuestion(question) {
   const has = (pattern) => pattern.test(text);
 
   const compareQuestion = has(
-    /\b(?:compare|comparison|versus|vs\.?|difference|more\s+than|which\s+(?:one\s+)?(?:is\s+)?(?:more|bigger|larger|greater))\b|താരതമ്യം|തമ്മിൽ|വ്യത്യാസം|ഏതാണ്\s*(?:കൂടുതൽ|വലുത്)|ഏത്\s*(?:കൂടുതൽ|വലുത്)/iu,
+    /\b(?:compare|comparison|versus|vs\.?|difference|more\s+than|less\s+than|cheaper|costlier|more\s+expensive|less\s+expensive|which\s+(?:one\s+)?(?:(?:is|costs?)\s+)?(?:more|less|bigger|smaller|larger|greater|cheaper|costlier|expensive))\b|താരതമ്യം|തമ്മിൽ|വ്യത്യാസം|ഏതാണ്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)|ഏത്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)/iu,
   );
+  const bareAmountPair =
+    tokens.length === 2 &&
+    has(/\b(?:or|versus|vs\.?)\b|അല്ലെങ്കിൽ|അതോ/iu);
   const competingAction = has(
-    /\b(?:afford|can\s+i\s+buy|can\s+we\s+buy|split|divide|share)\b|വിഭജിക്കുക|പങ്കിടുക|വീതിക്കുക|വാങ്ങാൻ|വാങ്ങാനാകുമോ|താങ്ങാനാകുമോ/iu,
+    /\b(?:afford|can\s+i\s+buy|can\s+we\s+buy|split|divide|share|save|saving|set\s+aside|put\s+away)\b|വിഭജിക്കുക|പങ്കിടുക|വീതിക്കുക|വാങ്ങാൻ|വാങ്ങാനാകുമോ|താങ്ങാനാകുമോ|സേവ്|സംഭരിക്കുക|സമ്പാദിക്കുക|കൂട്ടിവെക്കുക|സൂക്ഷിക്കുക/iu,
   );
-  if (compareQuestion && !competingAction) {
+  if ((compareQuestion || bareAmountPair) && !competingAction) {
     if (tokens.length < 2) return { ...UNKNOWN };
     return normalizeIntent({
       type: "compare",

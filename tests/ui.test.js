@@ -515,7 +515,7 @@ test("read-aloud keeps anchor-first outcomes and puts money first for Split and 
   text = askSpeech("Compare 350 and 420");
   let end = assertAnchorBeforeMoney(text, "350", /lunch/i);
   end = assertAnchorBeforeMoney(text, "420", /lunch/i, end);
-  assertAnchorBeforeMoney(text, "70", /auto ride/i, end);
+  assertAnchorBeforeMoney(text, "70", /lunch/i, end);
 
   a.$("#t-upi").click();
   a.$("#up-want").value = "480";
@@ -2646,15 +2646,48 @@ test("new Ask comparison and savings questions render local anchors and exact we
     a.$("#ask-q").value = question;
     a.$("#ask-go").click();
   };
-  for (const question of ["is ₹450 more than ₹540", "which is more, 450 or 540"]) {
-    ask(question);
+  const comparisons = [
+    {
+      question: "is ₹450 more than ₹540",
+      amounts: ["₹450", "₹540"],
+      anchors: ["about 4 lunches", "about 4½ lunches"],
+      summary: /₹540 is more; ₹450 is cheaper\./,
+      difference: /₹90 more, about 1 lunch\./,
+    },
+    {
+      question: "which is cheaper, ₹450 or ₹520",
+      amounts: ["₹450", "₹520"],
+      anchors: ["about 4 lunches", "about 4½ lunches"],
+      summary: /₹520 is more; ₹450 is cheaper\./,
+      difference: /₹70 more, about ½ lunch\./,
+    },
+    {
+      question: "100 or 100",
+      amounts: ["₹100", "₹100"],
+      anchors: ["about 1½ auto rides", "about 1½ auto rides"],
+      summary: /They're the same\./,
+      difference: null,
+    },
+    {
+      question: "1,00,000 vs 95,000",
+      amounts: ["₹1,00,000", "₹95,000"],
+      anchors: ["about 500 movie tickets", "about 475 movie tickets"],
+      summary: /₹1,00,000 is more; ₹95,000 is cheaper\./,
+      difference: /₹5,000 more, about 25 movie tickets\./,
+    },
+  ];
+  for (const comparison of comparisons) {
+    ask(comparison.question);
     const text = a.$("#ask-out").textContent;
-    assert.match(text, /₹540 is more than ₹450/);
-    assert.match(text, /Difference:/);
-    assert.match(text, /₹90/);
+    assert.match(text, comparison.summary);
+    if (comparison.difference) assert.match(text, comparison.difference);
+    else assert.doesNotMatch(text, /₹0|Exact difference/);
     const options = [...a.document.querySelectorAll("#ask-out .comparison-option")];
     assert.equal(options.length, 2);
-    assert.ok(options.every((option) => /lunch/i.test(option.textContent)));
+    options.forEach((option, index) => {
+      assert.equal(option.querySelector(".big").textContent, comparison.anchors[index]);
+      assert.equal(option.querySelector(".rupee-line").textContent, comparison.amounts[index]);
+    });
     assert.equal(a.requests.length, 0);
   }
 
@@ -2673,6 +2706,17 @@ test("new Ask comparison and savings questions render local anchors and exact we
       String(weeks),
     );
   }
+  a.$("#lang-ml").click();
+  ask("ഏതാണ് വിലകുറഞ്ഞത്, ₹450 അല്ലെങ്കിൽ ₹520");
+  const mlText = a.$("#ask-out").textContent;
+  assert.match(mlText, /₹520 ആണ് കൂടുതൽ; ₹450 ആണ് കുറവ്\./);
+  assert.match(mlText, /₹70 കൂടുതൽ, ഏകദേശം/);
+  assert.equal(a.document.querySelectorAll("#ask-out .comparison-option").length, 2);
+  const mlSpeech = say(a, '#ask-out [data-say="ask"]');
+  assert.equal(a.spoken.at(-1).lang, "ml-IN");
+  assert.match(a.spoken.at(-1).voice.lang, /^ml/);
+  assert.match(mlSpeech, /എഴുപത് രൂപ/);
+  assert.doesNotMatch(mlSpeech, /[0-9₹½]/);
   assert.equal(a.requests.length, 0);
 });
 

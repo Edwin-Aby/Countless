@@ -258,6 +258,36 @@ test("parseQuestion handles numeric and spelled English values, including friend
     a: 450,
     b: 540,
   });
+  assert.deepEqual(parseQuestion("which is cheaper, ₹450 or ₹520"), {
+    type: "compare",
+    a: 450,
+    b: 520,
+  });
+  assert.deepEqual(parseQuestion("which costs less, ₹450 or ₹520"), {
+    type: "compare",
+    a: 450,
+    b: 520,
+  });
+  assert.deepEqual(parseQuestion("which is costlier, ₹450 or ₹520"), {
+    type: "compare",
+    a: 450,
+    b: 520,
+  });
+  assert.deepEqual(parseQuestion("450 or 520"), {
+    type: "compare",
+    a: 450,
+    b: 520,
+  });
+  assert.deepEqual(parseQuestion("100 or 100"), {
+    type: "compare",
+    a: 100,
+    b: 100,
+  });
+  assert.deepEqual(parseQuestion("1,00,000 vs 95,000"), {
+    type: "compare",
+    a: 100000,
+    b: 95000,
+  });
   assert.deepEqual(parseQuestion("which is more, 450 or 540"), {
     type: "compare",
     a: 450,
@@ -319,6 +349,11 @@ test("parseQuestion supports common Malayalam question and number words", () => 
     type: "compare",
     a: 450,
     b: 540,
+  });
+  assert.deepEqual(parseQuestion("ഏതാണ് വിലകുറഞ്ഞത്, 450 അല്ലെങ്കിൽ 520?"), {
+    type: "compare",
+    a: 450,
+    b: 520,
   });
   assert.deepEqual(
     parseQuestion("3000 രൂപ സേവ് ചെയ്യാൻ ആഴ്ചയിൽ 200 രൂപ മാറ്റിവെച്ചാൽ എത്ര ആഴ്ച?"),
