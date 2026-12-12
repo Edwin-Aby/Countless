@@ -305,7 +305,7 @@ export function parseQuestion(question) {
   const has = (pattern) => pattern.test(text);
 
   const compareQuestion = has(
-    /\b(?:compare|comparison|versus|vs\.?|difference|more\s+than|less\s+than|cheaper|costlier|more\s+expensive|less\s+expensive|which\s+(?:one\s+)?(?:(?:is|costs?)\s+)?(?:more|less|bigger|smaller|larger|greater|cheaper|costlier|expensive))\b|താരതമ്യം|തമ്മിൽ|വ്യത്യാസം|ഏതാണ്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)|ഏത്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)/iu,
+    /\b(?:compare|comparison|versus|vs\.?|difference|more\s+than|less\s+than|costs?\s+less|cheaper|costlier|more\s+expensive|less\s+expensive|which\s+(?:one\s+)?(?:(?:is|costs?)\s+)?(?:more|less|bigger|smaller|larger|greater|cheaper|costlier|expensive))\b|താരതമ്യം|തമ്മിൽ|വ്യത്യാസം|ഏതാണ്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)|ഏത്\s*(?:കൂടുതൽ|വലുത്|കുറവ്|വിലകുറഞ്ഞത്|ചെലവേറിയത്)/iu,
   );
   const bareAmountPair =
     tokens.length === 2 &&

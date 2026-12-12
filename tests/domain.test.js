@@ -298,6 +298,16 @@ test("parseQuestion handles numeric and spelled English values, including friend
     a: 450,
     b: 540,
   });
+  const comparison = { type: "compare", a: 450, b: 520 };
+  for (const question of [
+    "₹450 is cheaper than ₹520",
+    "₹450 costs less; ₹520 costs more",
+    "is ₹450 less than ₹520",
+    "which is less, 450 or 520",
+    "which is smaller, 450 or 520",
+  ]) {
+    assert.deepEqual(parseQuestion(question), comparison, question);
+  }
   assert.deepEqual(parseQuestion("Can I afford 450 more than 540?"), {
     type: "afford",
     amount: 450,
