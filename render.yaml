@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: countless
+    runtime: docker
+    plan: free
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
