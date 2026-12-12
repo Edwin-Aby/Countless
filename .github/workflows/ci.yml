@@ -1,0 +1,62 @@
+name: CI and Render deployment
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Check, test, and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check JavaScript syntax
+        run: pnpm check
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build the production app
+        run: pnpm build
+
+  deploy:
+    name: Deploy to Render
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger the Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "::notice title=Render deployment skipped::Add the RENDER_DEPLOY_HOOK_URL repository secret to enable deployment."
+            exit 0
+          fi
+          curl --fail --silent --show-error --output /dev/null --write-out 'Render accepted the deploy request (HTTP %{http_code}).' --request POST "$RENDER_DEPLOY_HOOK_URL"
