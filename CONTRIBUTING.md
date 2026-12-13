@@ -55,7 +55,7 @@ Put money rules and local question parsing in `frontend/domain.js`. Keep interfa
 
 ## Open a pull request
 
-1. Fork the repository and create a focused branch, such as `fix/week-rounding`, `feature/voice-option`, or `docs/render-setup`.
+1. Fork the repository and create a focused branch, such as `fix/week-rounding`, `feature/voice-option`, or `docs/hosting-guide`.
 2. Make one coherent change and add tests or documentation where needed.
 3. Run `pnpm check`, `pnpm test`, and `pnpm build`.
 4. Open a pull request against `main`. Describe the user problem, the change, and how you tested it. Include screenshots for visible interface changes, and state whether English and Malayalam were checked.

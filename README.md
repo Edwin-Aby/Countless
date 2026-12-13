@@ -4,7 +4,7 @@
 
 Built for **TechX CogniCraft 2026**.
 
-**Live app (currently hosted on Manus):** [Countless](https://realvalue-3afswvtj.manus.space/). A Render deployment creates a separate URL after the service is set up.
+**Current live demo:** [Countless on Manus](https://realvalue-3afswvtj.manus.space/). This existing demo is separate from the GitHub repository.
 
 ## What Countless does
 
@@ -51,19 +51,9 @@ pnpm start
 
 `pnpm start` serves the production build. The server uses port 3000 by default and accepts a hosting platform's `PORT` environment variable.
 
-## Deploy to Render
+## Hosting and GitHub Actions
 
-The repository includes `render.yaml` for a Docker-based Render web service. GitHub Pages cannot host Countless's Node/Express API. The Blueprint uses the existing `Dockerfile`, a root-page health check, and Render's Free compute plan as a demo default. Free web services sleep after 15 minutes without traffic and can take about a minute to wake. Choose a paid plan in Render if you need production availability; review Render's current [free-plan limits](https://render.com/docs/free) and billing rules first.
-
-To enable deployment after tests pass:
-
-1. Create a Render Blueprint from this repository and deploy the service described in `render.yaml`.
-2. In the Render service settings, copy its deploy hook URL. Treat this URL like a password.
-3. In GitHub, open **Settings → Secrets and variables → Actions**, create a repository secret named `RENDER_DEPLOY_HOOK_URL`, and paste the URL as its value.
-4. The GitHub Actions workflow runs checks, tests, and a production build on pull requests and pushes to `main`. After a successful push to `main`, it calls the Render hook. If the secret is absent, CI reports that deployment was skipped.
-5. To enable AI on Render, set one endpoint/key pair in the Render service's environment settings. Keep AI credentials in Render, not in the repository or the GitHub workflow.
-
-The Blueprint turns off Render's own commit-triggered deploys so a deployment happens only after the GitHub Actions checks succeed. The current Manus live link above remains separate; Render provides a new URL when its service is created.
+The public demo is currently hosted on Manus at the link above. GitHub Actions runs JavaScript checks, tests, and a production build for pull requests and pushes to `main`; it does not publish a new version to the Manus demo. That deployment is managed separately by the existing Manus project. Countless needs its Node.js/Express API, so GitHub Pages alone cannot host its server features.
 
 ## Privacy and device support
 
