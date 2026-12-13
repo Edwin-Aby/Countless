@@ -26,6 +26,7 @@ import {
 } from "./domain.js";
 import { initExtras } from "./extras.js";
 import { setupErrors } from "./setup-validation.js";
+import { parseSpokenAmount } from "./spoken-amount.js";
 
 /* =========================================================
    Countless UI. All saved personal data stays on this device under "rv1".
@@ -354,6 +355,9 @@ function inAnchors(amt, forceId, { remaining = false } = {}) {
 function rupeeLine(amount, context = "") {
   if (!S.showRupeeAmounts) return "";
   const text = context ? t(context, { a: rs(amount) }) : rs(amount);
+  if (S.discreet)
+    return '<button type="button" class="rupee-reveal" data-reveal-rupees data-reveal-text="' +
+      esc(text) + '">' + esc(t("tap_to_show_rupees")) + '</button>';
   return '<span class="rupee-line">' + esc(text) + "</span>";
 }
 function remainingRupeeLine(amount) {
@@ -429,7 +433,9 @@ function frame(x, cap = 30) {
 let voices = [],
   speechGeneration = 0,
   speechPauseTimer,
-  activeUtterances = [];
+  activeUtterances = [],
+  activeReading = null,
+  pausedReading = null;
 function renderVoiceSettings() {
   const select = $("#st-voice"),
     ranked = rankVoices(voices, L()),
@@ -441,7 +447,7 @@ function renderVoiceSettings() {
       esc((v.name || v.lang) + " · " + v.lang) + '</option>').join("");
   select.value = saved ? voiceKey(saved) : "";
   select.disabled = ranked.length === 0;
-  $("#st-voice-test").disabled = !("speechSynthesis" in window) || (S.discreet && !S.ear);
+  $("#st-voice-test").disabled = !("speechSynthesis" in window);
   const feedback = $("#st-voice-feedback");
   if (!feedback.firstChild) feedback.innerHTML = speechFallback("voice-test");
 }
@@ -463,9 +469,41 @@ function stopSpeech() {
   clearTimeout(speechPauseTimer);
   speechPauseTimer = undefined;
   activeUtterances = [];
+  activeReading = null;
+  pausedReading = null;
+  document.querySelectorAll(".speech-controls").forEach((group) => updateSpeechControls(group));
   try {
     if ("speechSynthesis" in window) speechSynthesis.cancel();
   } catch (e) {}
+}
+function updateSpeechControls(group, state = "stopped") {
+  if (!group?.isConnected) return;
+  const pause = group.querySelector("[data-speech-pause]"),
+    stop = group.querySelector("[data-speech-stop]");
+  if (!pause || !stop) return;
+  pause.textContent = t(state === "paused" ? "resume_reading" : "pause_reading");
+  pause.dataset.speechMode = state === "paused" ? "resume" : "pause";
+  pause.disabled = state === "stopped";
+  stop.disabled = state === "stopped";
+}
+function pauseReading(group) {
+  if (pausedReading?.controls === group) {
+    const reading = pausedReading;
+    pausedReading = null;
+    speak(reading.key, reading.quiet, reading.language, reading.controls);
+    return;
+  }
+  if (!activeReading || (group && activeReading.controls !== group)) return;
+  pausedReading = activeReading;
+  speechGeneration++;
+  clearTimeout(speechPauseTimer);
+  speechPauseTimer = undefined;
+  activeUtterances = [];
+  activeReading = null;
+  try {
+    if ("speechSynthesis" in window) speechSynthesis.cancel();
+  } catch (e) {}
+  updateSpeechControls(group, "paused");
 }
 function hideSpeechFallbacks() {
   document.querySelectorAll("[data-speech-fallback]").forEach((el) => {
@@ -476,8 +514,7 @@ function showSpeechFallback(key) {
   const note = document.querySelector('[data-speech-fallback="' + key + '"]');
   if (note) note.hidden = false;
 }
-function speak(key, quiet, language = L()) {
-  if (S.discreet && !S.ear) return;
+function speak(key, quiet, language = L(), controls = null) {
   const result = SAY[key];
   if (!result) return;
   if (!("speechSynthesis" in window)) {
@@ -497,6 +534,8 @@ function speak(key, quiet, language = L()) {
     const text = language === "ml" ? malayalamSpeechText(result.ml) : englishSpeechText(result.en),
       phrases = sentencePhrases(text),
       generation = speechGeneration;
+    activeReading = { key, quiet, language, controls, generation };
+    updateSpeechControls(controls, "playing");
     hideSpeechFallbacks();
     const failed = (event = {}) => {
       if (generation !== speechGeneration) return;
@@ -516,7 +555,7 @@ function speak(key, quiet, language = L()) {
       return u;
     });
     const play = (index) => {
-      if (generation !== speechGeneration || (S.discreet && !S.ear)) return;
+      if (generation !== speechGeneration) return;
       const u = activeUtterances[index];
       if (!u) return;
       u.onerror = failed;
@@ -524,7 +563,13 @@ function speak(key, quiet, language = L()) {
         if (generation !== speechGeneration) return;
         if (index + 1 < activeUtterances.length)
           speechPauseTimer = setTimeout(() => play(index + 1), 180);
-        else activeUtterances = [];
+        else {
+          activeUtterances = [];
+          if (activeReading?.generation === generation) {
+            updateSpeechControls(controls);
+            activeReading = null;
+          }
+        }
       };
       try { speechSynthesis.speak(u); } catch (e) { failed(); }
     };
@@ -539,17 +584,22 @@ const SAY = {};
 function speechFallback(key, cls = "") {
   return '<div class="speech-fallback" data-speech-fallback="' + key +
     '" hidden><p role="status" lang="ml">' + esc(T.ml.no_voice_ml) +
-    '</p><button class="btn ' + cls + '" type="button" lang="en" data-say-en="' +
-    key + '">' + esc(T.en.read_english) + '</button></div>';
+    '</p><div class="speech-controls"><button class="btn ' + cls + '" type="button" lang="en" data-say-en="' +
+    key + '">' + esc(T.en.read_english) + '</button>' + speechControlButtons() + '</div></div>';
+}
+function speechControlButtons() {
+  return '<button class="btn speech-control" type="button" data-speech-pause disabled>' +
+    esc(t("pause_reading")) + '</button><button class="btn speech-control" type="button" data-speech-stop disabled>' +
+    esc(t("stop_reading")) + '</button>';
 }
 const sayBtn = (key, cls = "") =>
-  '<button class="btn ' +
+  '<div class="speech-controls"><button type="button" class="btn ' +
   cls +
   '" data-say="' +
   key +
   '"><svg><use href="#i-say"/></svg>' +
   esc(t("read")) +
-  '</button>' + speechFallback(key, cls);
+  '</button>' + speechControlButtons() + '</div>' + speechFallback(key, cls);
 $("#st-voice").onchange = () => {
   const key = $("#st-voice").value;
   if (key && !rankVoices(voices, L()).some((v) => voiceKey(v) === key)) return;
@@ -560,23 +610,10 @@ $("#st-voice").onchange = () => {
 };
 $("#st-voice-test").onclick = () => {
   SAY["voice-test"] = { en: T.en.voice_sample, ml: T.ml.voice_sample };
-  speak("voice-test", S.discreet);
+  speak("voice-test", S.discreet, L(), $("#st-voice-test").closest(".speech-controls"));
 };
-// Called after every result. In discreet mode: vibrate for warnings, read into earphones if they're on.
-function announce(key, level) {
-  if (!S.discreet) return;
-  try {
-    if (navigator.vibrate)
-      navigator.vibrate(
-        level === "bad"
-          ? [220, 120, 220, 120, 220]
-          : level === "warn"
-            ? [180, 100, 180]
-            : [60],
-      );
-  } catch (e) {}
-  if (S.ear && SAY[key]) speak(key, true);
-}
+// Result updates never announce themselves; audio and vibration require a user tap.
+function announce() {}
 
 /* ---------- Budget ---------- */
 function ensureWeek() {
@@ -1164,48 +1201,193 @@ $("#ask-chips").onclick = (e) => {
   askQuestion();
 };
 
-// Voice input is optional and depends on the phone browser's Web Speech API.
-let rec = null;
+// Voice starts only after a tap, and a heard value is confirmed before use.
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-function micState(on) {
-  const b = $("#ask-mic");
-  b.classList.toggle("on", on);
-  if (on) $("#ask-q").placeholder = t("listening");
-  else $("#ask-q").placeholder = t("ask_ph");
+let activeRecognition = null,
+  activeVoiceInput = null,
+  activeVoiceButton = null,
+  activeVoiceFeedback = null,
+  silenceTimer,
+  voiceGeneration = 0;
+function voiceNotice(feedback, messageKey, input, button, retry = false) {
+  feedback.hidden = false;
+  feedback.innerHTML = '<p class="voice-status" role="status">' + esc(t(messageKey)) + "</p>" +
+    (retry ? '<button type="button" class="btn link" data-voice-retry>' + esc(t("voice_try_again")) + "</button>" : "");
+  const again = feedback.querySelector("[data-voice-retry]");
+  if (again) again.onclick = () => startVoiceRecognition(input, button, feedback);
 }
-if (Rec) $("#ask-mic").hidden = false;
-$("#ask-mic").onclick = () => {
-  if (rec && $("#ask-mic").classList.contains("on")) {
-    rec.stop();
+function clearVoiceState() {
+  clearTimeout(silenceTimer);
+  silenceTimer = undefined;
+  activeVoiceButton?.classList.remove("listening");
+  activeVoiceButton?.setAttribute("aria-pressed", "false");
+  if (activeVoiceButton) {
+    const label = activeVoiceButton.querySelector(".voice-mic-label");
+    if (label) label.textContent = "";
+    activeVoiceButton.setAttribute("aria-label", activeVoiceInput?.id === "ask-q" ? t("mic_label") : t("voice_mic"));
+  }
+  activeVoiceInput = null;
+  activeVoiceButton = null;
+  activeVoiceFeedback = null;
+  activeRecognition = null;
+}
+function cancelVoiceRecognition() {
+  voiceGeneration++;
+  const recognition = activeRecognition,
+    feedback = activeVoiceFeedback;
+  clearVoiceState();
+  if (feedback) { feedback.hidden = true; feedback.innerHTML = ""; }
+  try { recognition?.abort(); } catch (e) {}
+}
+function confirmVoiceInput(input, button, feedback, transcript) {
+  const isAmount = !!input.closest(".money") || input.inputMode === "decimal";
+  const amount = isAmount ? parseSpokenAmount(transcript, L() === "ml" ? "ml-IN" : "en-IN") : null;
+  if (isAmount && (amount === null || amount <= 0)) {
+    voiceNotice(feedback, "voice_no_amount", input, button, true);
     return;
   }
+  const heard = isAmount
+    ? t("voice_heard", { a: rs(amount) })
+    : t("voice_heard_text", { a: transcript });
+  feedback.hidden = false;
+  feedback.innerHTML = '<p class="voice-status" role="status">' + esc(heard) +
+    '</p><div class="row voice-actions"><button type="button" class="btn sun" data-voice-use>' +
+    esc(t("voice_use")) + '</button><button type="button" class="btn" data-voice-retry>' +
+    esc(t("voice_try_again")) + "</button></div>";
+  feedback.querySelector("[data-voice-use]").onclick = () => {
+    input.value = isAmount ? String(amount) : transcript;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    feedback.hidden = true;
+    feedback.innerHTML = "";
+    input.focus();
+    if (isAmount && S.ear) {
+      SAY.voiceInput = { en: spokenMoney(amount), ml: spokenMoney(amount, "ml") };
+      speak("voiceInput", S.discreet);
+    }
+  };
+  feedback.querySelector("[data-voice-retry]").onclick = () => startVoiceRecognition(input, button, feedback);
+}
+function startVoiceRecognition(input, button, feedback) {
+  if (activeRecognition && activeVoiceInput === input) {
+    try { activeRecognition.stop(); } catch (e) {}
+    return;
+  }
+  if (activeRecognition) cancelVoiceRecognition();
+  feedback.hidden = false;
+  feedback.innerHTML = '<p class="voice-status" role="status">' + esc(t("listening")) + "</p>";
   if (!Rec) {
-    toast(t("no_mic"));
+    voiceNotice(feedback, "voice_unavailable", input, button);
     return;
   }
+  const generation = ++voiceGeneration;
+  let transcript = "";
   try {
-    rec = new Rec();
-    rec.lang = L() === "ml" ? "ml-IN" : "en-IN";
-    rec.interimResults = true;
-    rec.onresult = (e) => {
-      $("#ask-q").value = Array.from(e.results)
-        .map((r) => r[0].transcript)
-        .join(" ");
+    const recognition = new Rec();
+    activeRecognition = recognition;
+    activeVoiceInput = input;
+    activeVoiceButton = button;
+    activeVoiceFeedback = feedback;
+    button.classList.add("listening");
+    button.setAttribute("aria-pressed", "true");
+    button.setAttribute("aria-label", t("listening"));
+    const label = button.querySelector(".voice-mic-label");
+    if (label) label.textContent = t("listening");
+    recognition.lang = L() === "ml" ? "ml-IN" : "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.onresult = (event) => {
+      if (generation !== voiceGeneration) return;
+      transcript = Array.from(event.results || []).map((result) => result?.[0]?.transcript || "").join(" ").trim();
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(() => {
+        try { recognition.stop(); } catch (e) {}
+      }, 1300);
     };
-    rec.onend = () => {
-      micState(false);
-      if ($("#ask-q").value) askQuestion();
+    recognition.onerror = (event) => {
+      if (generation !== voiceGeneration) return;
+      const noSpeech = event?.error === "no-speech";
+      voiceGeneration++;
+      clearVoiceState();
+      voiceNotice(feedback, noSpeech ? "voice_no_amount" : "voice_unavailable", input, button, noSpeech);
     };
-    rec.onerror = () => {
-      micState(false);
-      toast(t("no_mic"));
+    recognition.onend = () => {
+      if (generation !== voiceGeneration) return;
+      clearVoiceState();
+      if (transcript) confirmVoiceInput(input, button, feedback, transcript);
+      else voiceNotice(feedback, "voice_no_amount", input, button, true);
     };
-    rec.start();
-    micState(true);
+    recognition.start();
   } catch (e) {
-    toast(t("no_mic"));
+    if (generation === voiceGeneration) {
+      voiceGeneration++;
+      clearVoiceState();
+      voiceNotice(feedback, "voice_unavailable", input, button);
+    }
   }
-};
+}
+function attachVoiceInput(input) {
+  if (!(input instanceof HTMLInputElement) || input.dataset.voiceAttached || input.disabled ||
+      ["hidden", "file", "checkbox", "radio", "button", "submit", "image"].includes(input.type) ||
+      input.classList.contains("em") || input.classList.contains("emoji-input")) return;
+  input.dataset.voiceAttached = "true";
+  let host, button;
+  if (input.id === "ask-q") {
+    host = input.closest(".askbox");
+    button = $("#ask-mic");
+    button.hidden = false;
+    button.classList.add("voice-mic");
+    button.innerHTML = '<svg aria-hidden="true"><use href="#i-mic"/></svg><span class="voice-mic-label"></span>';
+  } else {
+    host = input.closest(".money");
+    if (!host) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "voice-field";
+      const label = input.parentElement?.tagName === "LABEL" ? input.parentElement : null;
+      if (label) {
+        label.htmlFor = input.id;
+        label.after(wrapper);
+        input.remove();
+      } else input.before(wrapper);
+      wrapper.append(input);
+      host = wrapper;
+    }
+    button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn icon voice-mic";
+    button.innerHTML = '<svg aria-hidden="true"><use href="#i-mic"/></svg><span class="voice-mic-label"></span>';
+    button.setAttribute("aria-label", t("voice_mic"));
+    host.append(button);
+  }
+  let feedbackAnchor = host;
+  if (feedbackAnchor.nextElementSibling?.classList.contains("input-error"))
+    feedbackAnchor = feedbackAnchor.nextElementSibling;
+  let feedback = feedbackAnchor.nextElementSibling;
+  if (!feedback?.classList.contains("voice-feedback")) {
+    feedback = document.createElement("div");
+    feedback.className = "voice-feedback";
+    feedback.hidden = true;
+    feedbackAnchor.insertAdjacentElement("afterend", feedback);
+  }
+  button.onclick = () => startVoiceRecognition(input, button, feedback);
+  input.addEventListener("input", () => {
+    if (!feedback.querySelector("[data-voice-use]")) return;
+    feedback.hidden = true;
+    feedback.innerHTML = "";
+  });
+}
+function installVoiceInputs() {
+  document.querySelectorAll("input").forEach(attachVoiceInput);
+  const observer = new MutationObserver((records) => {
+    for (const record of records)
+      record.addedNodes.forEach((node) => {
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.matches?.("input")) attachVoiceInput(node);
+        node.querySelectorAll?.("input").forEach(attachVoiceInput);
+      });
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+}
+installVoiceInputs();
 
 /* =========================================================
    3. CHANGE CHECK (note tray)
@@ -2155,6 +2337,7 @@ function setLang(l) {
   if (S.view === "budget" && budgetEdit)
     budgetEdit.amount = $("#bd-budget-amount").value;
   stopSpeech();
+  cancelVoiceRecognition();
   hideSpeechFallbacks();
   const setupDraft = S.view === "setup" ? structuredClone(draft) : null;
   S.lang = l;
@@ -2181,9 +2364,21 @@ document
 
 /* ---------- Speaker buttons (one listener for all) ---------- */
 document.addEventListener("click", (e) => {
+  const reveal = e.target.closest("[data-reveal-rupees]");
+  if (reveal) {
+    const amount = document.createElement("span");
+    amount.className = "rupee-line";
+    amount.textContent = reveal.dataset.revealText || "";
+    reveal.replaceWith(amount);
+    return;
+  }
+  const stop = e.target.closest("[data-speech-stop]");
+  if (stop) { stopSpeech(); return; }
+  const pause = e.target.closest("[data-speech-pause]");
+  if (pause) { pauseReading(pause.closest(".speech-controls")); return; }
   const b = e.target.closest("[data-say], [data-say-en]");
   if (!b) return;
-  speak(b.dataset.sayEn || b.dataset.say, S.discreet, b.hasAttribute("data-say-en") ? "en" : L());
+  speak(b.dataset.sayEn || b.dataset.say, S.discreet, b.hasAttribute("data-say-en") ? "en" : L(), b.closest(".speech-controls"));
 });
 
 /* ---------- Toast ---------- */
@@ -2216,6 +2411,10 @@ $("#toast").onclick = () => {
 /* ---------- Tabs ---------- */
 const VIEWS = ["check", "ask", "change", "upi", "budget", "setup"];
 function go(v, keepScroll) {
+  if (v !== S.view) {
+    stopSpeech();
+    cancelVoiceRecognition();
+  }
   if (v !== S.view) $("#bd-status").textContent = "";
   if (v !== S.view && tAct) {
     clearTimeout(tt);

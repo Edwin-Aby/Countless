@@ -850,3 +850,14 @@ dialog .money {
 :root[data-discreet] .hero .n.count-xlong {
   font-size: 28px;
 }
+
+
+@media (max-width: 599px) {
+  .speech-controls { width: 100%; gap: 6px; }
+  .speech-controls .btn { min-height: 44px; padding: 7px 8px; font-size: 13px; }
+  .speech-controls [data-say] { flex-basis: 100%; }
+  .speech-controls .speech-control { flex: 1 1 0; }
+  .voice-actions .btn { flex: 1 1 120px; }
+  .money .voice-mic { width: 44px; min-width: 44px; min-height: 44px; }
+  .voice-mic.listening { width: auto; }
+}

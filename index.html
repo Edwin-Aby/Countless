@@ -443,7 +443,11 @@
             <b><label for="st-voice" data-t="voice">Voice</label></b>
             <div class="voice-controls">
               <select id="st-voice" aria-describedby="st-voice-help"></select>
-              <button class="btn" type="button" id="st-voice-test" data-t="test_voice">Test voice</button>
+              <div class="speech-controls">
+                <button class="btn" type="button" id="st-voice-test" data-t="test_voice">Test voice</button>
+                <button class="btn speech-control" type="button" data-speech-pause data-t="pause_reading" disabled>Pause</button>
+                <button class="btn speech-control" type="button" data-speech-stop data-t="stop_reading" disabled>Stop</button>
+              </div>
             </div>
             <p class="voice-help" id="st-voice-help" data-t="voice_help">Saved on this phone for this language.</p>
             <div id="st-voice-feedback"></div>

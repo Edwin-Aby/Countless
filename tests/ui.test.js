@@ -33,6 +33,7 @@ async function app(
     askResult = null,
     now = null,
     voices = [{ lang: "en-IN" }, { lang: "ml-IN" }],
+    speechRecognition = false,
   } = {},
 ) {
   const window = new Window({
@@ -118,6 +119,15 @@ async function app(
     configurable: true,
     value: synthesis,
   });
+  const recognitionInstances = [];
+  if (speechRecognition) {
+    window.SpeechRecognition = class {
+      constructor() { recognitionInstances.push(this); }
+      start() { this.started = true; }
+      stop() { this.stopped = true; this.onend?.(); }
+      abort() { this.aborted = true; }
+    };
+  }
   const requests = [];
   window.fetch = async (url, options) => {
     requests.push({ url, options });
@@ -170,6 +180,7 @@ async function app(
     $: (s) => window.document.querySelector(s),
     requests,
     spoken,
+    recognitions: recognitionInstances,
     speechPauses,
     runSpeechPauses,
     finishSpeech,
@@ -708,15 +719,20 @@ test("Malayalam voice and explicit English fallback both respect discreet mode's
   a.$("#s-discreet").click();
   a.$("#t-check").click();
   a.$('#ck-out [data-say="check"]').click();
-  a.$('#ck-out [data-say-en="check"]').click();
   assert.equal(a.spoken.length, 0);
-  a.$("#t-setup").click();
-  a.$("#s-ear").click();
-  a.$("#t-check").click();
-  assert.equal(a.spoken.length, 0, "automatic announcements must not auto-fall back");
   assert.equal(a.$('[data-speech-fallback="check"]').hidden, false);
   a.$('#ck-out [data-say-en="check"]').click();
   assert.equal(a.spoken.at(-1).lang, "en-IN");
+  assert.equal(a.spoken.at(-1).volume, 0.35);
+  a.$("#t-setup").click();
+  const beforeNavigation = a.spoken.length;
+  a.$("#s-ear").click();
+  a.$("#t-check").click();
+  assert.equal(a.spoken.length, beforeNavigation, "changing screens must not start automatic speech");
+  a.$('#ck-out [data-say="check"]').click();
+  assert.equal(a.spoken.length, beforeNavigation, "a missing Malayalam voice stays silent");
+  a.$('#ck-out [data-say-en="check"]').click();
+  assert.equal(a.spoken.at(-1).lang, "en-IN", "English fallback still requires a separate tap");
   assert.equal(a.spoken.at(-1).volume, 0.35);
 });
 
@@ -876,19 +892,18 @@ test("Test voice and paused sentences respect discreet mode when earphones are t
   const a = await app(t);
   a.$("#t-setup").click();
   a.$("#s-discreet").click();
-  assert.equal(a.$("#st-voice-test").disabled, true);
-  a.$("#st-voice-test").click();
-  assert.equal(a.spoken.length, 0);
-  a.$("#s-ear").click();
   assert.equal(a.$("#st-voice-test").disabled, false);
   a.$("#st-voice-test").click();
+  assert.equal(a.spoken.length, 1, "Test voice is an explicit user tap");
   assert.equal(a.spoken.at(-1).volume, 0.35);
-  a.spoken.at(-1).onend();
-  const count = a.spoken.length;
+  a.finishSpeech();
+  const beforeToggle = a.spoken.length;
   a.$("#s-ear").click();
-  a.runSpeechPauses();
-  assert.equal(a.spoken.length, count);
-  assert.equal(a.$("#st-voice-test").disabled, true);
+  assert.equal(a.spoken.length, beforeToggle, "changing the earphone setting never starts speech");
+  a.$("#st-voice-test").click();
+  assert.equal(a.spoken.at(-1).volume, 0.35);
+  a.finishSpeech();
+  assert.equal(a.$("#st-voice-test").disabled, false);
 });
 
 test("invalid saved voice preferences upgrade safely without changing existing personal data", async (t) => {
@@ -2711,6 +2726,13 @@ test("new Ask comparison and savings questions render local anchors and exact we
       difference: null,
     },
     {
+      question: "compare ₹100 and ₹100",
+      amounts: ["₹100", "₹100"],
+      anchors: ["about 1½ auto rides", "about 1½ auto rides"],
+      summary: /They're the same\./,
+      difference: null,
+    },
+    {
       question: "1,00,000 vs 95,000",
       amounts: ["₹1,00,000", "₹95,000"],
       anchors: ["about 500 movie tickets", "about 475 movie tickets"],
@@ -2865,4 +2887,186 @@ test("Setup share tip and incoming screenshot prompts are localized in Malayalam
   assert.equal(a.$('[data-t="share_tip"]').textContent, T.ml.share_tip);
   a.$("#lang-en").click();
   assert.equal(a.$('[data-t="share_tip"]').textContent, "Tip: install Countless to your home screen, then share a UPI screenshot straight to it.");
+});
+
+
+test("voice input adds a mic beside every entry, asks permission only on tap, and confirms before filling", async (t) => {
+  const a = await app(t, { speechRecognition: true });
+  const selectors = ["#ck-amt", "#ask-q", "#ch-bill", "#up-want", "#up-screen", "#bd-amt"];
+  for (const selector of selectors) {
+    const input = a.$(selector);
+    assert.ok(input, `expected entry ${selector}`);
+    const host = input.closest(".money, .askbox, .voice-field");
+    assert.ok(host?.querySelector(".voice-mic"), `${selector} should have a mic in its field`);
+  }
+  assert.equal(a.recognitions.length, 0, "the browser must not be asked for microphone access before a tap");
+
+  const input = a.$("#ck-amt"), mic = input.closest(".money").querySelector(".voice-mic");
+  input.value = "";
+  mic.click();
+  const feedback = mic.closest(".money").nextElementSibling.nextElementSibling;
+  const first = a.recognitions.at(-1);
+  assert.equal(first.lang, "en-IN");
+  assert.equal(first.started, true);
+  assert.ok(mic.classList.contains("listening"));
+  assert.equal(mic.querySelector(".voice-mic-label").textContent, T.en.listening);
+  assert.equal(feedback.querySelector('[role="status"]').textContent, T.en.listening);
+  assert.equal(input.value, "", "a transcript must not be filled while listening");
+
+  first.onresult({ results: [[{ transcript: "four eighty" }]] });
+  first.onend();
+  assert.ok(!mic.classList.contains("listening"));
+  assert.equal(input.value, "", "a heard amount still waits for confirmation");
+  assert.equal(feedback.querySelector('[role="status"]').textContent, "Heard ₹480. Use this?");
+  feedback.querySelector("[data-voice-retry]").click();
+  const second = a.recognitions.at(-1);
+  assert.equal(second.lang, "en-IN");
+  second.onresult({ results: [[{ transcript: "twelve hundred" }]] });
+  second.onend();
+  assert.equal(input.value, "", "Try again must not accept the previous transcript");
+  assert.equal(feedback.querySelector('[role="status"]').textContent, "Heard ₹1,200. Use this?");
+  feedback.querySelector("[data-voice-use]").click();
+  assert.equal(input.value, "1200");
+  assert.equal(feedback.hidden, true);
+
+  a.$("#t-setup").click();
+  await tick();
+  assert.ok(a.$("#st-budget").closest(".money, .voice-field")?.querySelector(".voice-mic"),
+    "dynamically rendered Setup fields also receive a mic");
+  a.$("#lang-ml").click();
+  const ask = a.$("#ask-q");
+  ask.value = "വില എത്ര?";
+  const askMic = a.$("#ask-mic");
+  askMic.click();
+  const denied = a.recognitions.at(-1);
+  assert.equal(denied.lang, "ml-IN");
+  denied.onerror({ error: "not-allowed" });
+  assert.equal(ask.value, "വില എത്ര?", "denied mic access must preserve typing");
+  assert.equal(askMic.closest(".askbox").nextElementSibling.querySelector('[role="status"]').textContent,
+    T.ml.voice_unavailable);
+});
+
+test("voice input falls back calmly when unsupported and speaks a confirmed amount only when read-aloud is enabled", async (t) => {
+  const unsupported = await app(t);
+  const input = unsupported.$("#ck-amt"), mic = input.closest(".money").querySelector(".voice-mic");
+  mic.click();
+  const feedback = mic.closest(".money").nextElementSibling.nextElementSibling;
+  assert.equal(unsupported.recognitions.length, 0);
+  assert.equal(feedback.querySelector('[role="status"]').textContent,
+    "Voice isn't available here, please type the amount.");
+  input.value = "95";
+  input.dispatchEvent(new unsupported.window.Event("input", { bubbles: true }));
+  assert.equal(input.value, "95", "manual typing remains available");
+  assert.equal(unsupported.spoken.length, 0);
+
+  const supported = await app(t, { speechRecognition: true });
+  supported.$("#t-setup").click();
+  supported.$("#s-ear").click();
+  supported.$("#t-check").click();
+  const amount = supported.$("#ck-amt"), amountMic = amount.closest(".money").querySelector(".voice-mic");
+  amount.value = "";
+  amountMic.click();
+  const recognition = supported.recognitions.at(-1);
+  recognition.onresult({ results: [[{ transcript: "four eighty" }]] });
+  recognition.onend();
+  assert.equal(amount.value, "", "confirmation is required before the amount is used");
+  amountMic.closest(".money").nextElementSibling.nextElementSibling
+    .querySelector("[data-voice-use]").click();
+  assert.equal(amount.value, "480");
+  assert.match(supported.spoken[0].text.toLowerCase(), /four hundred and eighty rupees/);
+  assert.equal(supported.spoken[0].lang, "en-IN");
+});
+
+test("read-aloud has Pause/Resume and Stop; only one reading continues and navigation cancels it", async (t) => {
+  const a = await app(t);
+  for (const group of a.document.querySelectorAll(".speech-controls")) {
+    assert.ok(group.querySelector("[data-speech-pause]"), "each read-aloud group has Pause");
+    assert.ok(group.querySelector("[data-speech-stop]"), "each read-aloud group has Stop");
+  }
+  const group = a.$('#ck-out [data-say="check"]').closest(".speech-controls"),
+    read = group.querySelector("[data-say]"),
+    pause = group.querySelector("[data-speech-pause]"),
+    stop = group.querySelector("[data-speech-stop]");
+  read.click();
+  const original = a.spoken.at(-1);
+  assert.equal(pause.disabled, false);
+  pause.click();
+  assert.equal(pause.dataset.speechMode, "resume");
+  assert.equal(pause.textContent, T.en.resume_reading);
+  assert.equal(stop.disabled, false);
+  pause.click();
+  assert.equal(pause.dataset.speechMode, "pause");
+  assert.equal(a.spoken.at(-1).text, original.text, "Resume restarts the paused result from its first phrase");
+  const resumed = a.spoken.at(-1);
+  read.click();
+  assert.equal(a.spoken.length, 3, "a new tap starts one new reading and replaces the previous one");
+  resumed.onend?.();
+  a.runSpeechPauses();
+  assert.equal(a.spoken.length, 3, "the cancelled reading cannot continue");
+  stop.click();
+  assert.equal(pause.disabled, true);
+  assert.equal(stop.disabled, true);
+
+  read.click();
+  const navigating = a.spoken.at(-1);
+  a.$("#t-budget").click();
+  assert.equal(pause.disabled, true);
+  assert.equal(stop.disabled, true);
+  navigating.onend?.();
+  a.runSpeechPauses();
+  assert.equal(a.spoken.length, 4, "changing screens stops speech instead of starting another phrase");
+});
+
+test("discreet mode stays tap-only and vibration-free, reveals optional rupee lines on tap, and persists", async (t) => {
+  const a = await app(t), vibrations = [];
+  Object.defineProperty(a.window.navigator, "vibrate", {
+    configurable: true,
+    value: (pattern) => { vibrations.push(pattern); return true; },
+  });
+  a.$("#t-setup").click();
+  a.$("#s-discreet").click();
+  assert.ok(a.document.documentElement.hasAttribute("data-discreet"));
+  a.$("#t-check").click();
+  a.$("#ck-amt").value = "480";
+  a.$("#ck-go").click();
+  let reveal = a.$("#ck-out .rupee-reveal");
+  assert.ok(reveal);
+  assert.equal(reveal.textContent, T.en.tap_to_show_rupees);
+  assert.equal(a.$("#ck-out .rupee-line"), null);
+  assert.equal(a.spoken.length, 0, "rendering a result never reads it aloud");
+  reveal.click();
+  assert.equal(a.$("#ck-out .rupee-line").textContent, "₹480");
+
+  a.$("#t-upi").click();
+  a.$("#up-want").value = "480";
+  a.$("#up-screen").value = "4800";
+  a.$("#up-go").click();
+  assert.ok(a.$("#up-out .rupee-reveal"));
+  assert.equal(a.spoken.length, 0);
+  a.$("#t-ask").click();
+  a.$("#ask-q").value = "which is cheaper, ₹450 or ₹520";
+  a.$("#ask-go").click();
+  assert.ok(a.$("#ask-out .rupee-reveal"));
+  assert.equal(a.spoken.length, 0);
+  a.$("#t-budget").click();
+  assert.ok(a.$("#bd-out .rupee-reveal"));
+  assert.equal(a.spoken.length, 0);
+  a.$("#t-change").click();
+  a.$("#ch-clear").click();
+  a.$("#ch-bill").value = "180";
+  a.$('[data-add="note:200"]').click();
+  assert.equal(a.$("#ch-out .hero .n.cash-amount").textContent, "₹20",
+    "exact Change cash remains visible as required");
+  assert.equal(a.spoken.length, 0);
+  assert.deepEqual(vibrations, []);
+
+  const restored = await app(t, { saved: a.state() });
+  assert.equal(restored.state().discreet, true);
+  assert.ok(restored.document.documentElement.hasAttribute("data-discreet"));
+  setRupeePreference(restored, false);
+  restored.$("#t-check").click();
+  restored.$("#ck-amt").value = "480";
+  restored.$("#ck-go").click();
+  assert.equal(restored.$("#ck-out .rupee-line"), null);
+  assert.equal(restored.$("#ck-out .rupee-reveal"), null);
 });
